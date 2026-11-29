@@ -29,6 +29,7 @@ const DC: Color32 = Color32::from_rgb(232, 236, 241);
 
 struct Gui {
     peak: [f32; 2],
+    hold: [f32; 2],
     vpk: [f32; NV],
     clip_t: f64,
     drag: Option<(u8, usize)>,
@@ -135,7 +136,7 @@ fn glow_dot(ui: &Ui, c: Pos2, col: Color32, amount: f32) {
 pub fn create(params: Arc<DoublerParams>, shared: Arc<Shared>) -> Option<Box<dyn Editor>> {
     create_egui_editor(
         params.editor_state.clone(),
-        Gui { peak: [-90.0; 2], vpk: [-90.0; NV], clip_t: -10.0, drag: None },
+        Gui { peak: [-90.0; 2], hold: [-90.0; 2], vpk: [-90.0; NV], clip_t: -10.0, drag: None },
         |ctx, _| theme(ctx),
         move |ctx, setter, st| {
             ctx.request_repaint_after(Duration::from_millis(16));
@@ -150,6 +151,7 @@ pub fn create(params: Arc<DoublerParams>, shared: Arc<Shared>) -> Option<Box<dyn
             for c in 0..2 {
                 let v = take(&sh.peak[c]);
                 st.peak[c] = if v > st.peak[c] { v } else { (st.peak[c] - 0.6).max(-90.0) };
+                st.hold[c] = st.hold[c].max(v);
             }
             for i in 0..NV {
                 let v = take(&sh.voice_pk[i]);
@@ -206,8 +208,8 @@ pub fn create(params: Arc<DoublerParams>, shared: Arc<Shared>) -> Option<Box<dyn
                 }
 
                 // ================================================= graphs
-                let g1 = rect(20.0, 56.0, 458.0, 236.0);
-                let g2 = rect(482.0, 56.0, 458.0, 236.0);
+                let g1 = rect(20.0, 56.0, 458.0, 192.0);
+                let g2 = rect(482.0, 56.0, 458.0, 192.0);
                 panel(ui, g1);
                 panel(ui, g2);
                 caption(ui, g1.left_top() + Vec2::new(16.0, 16.0), "GAIN (dB) / PAN", Align2::LEFT_CENTER);
@@ -217,18 +219,19 @@ pub fn create(params: Arc<DoublerParams>, shared: Arc<Shared>) -> Option<Box<dyn
                 for a in [a1, a2] {
                     pa.rect_filled(a, CornerRadius::same(6), TRACK);
                 }
+                let (a1, a2) = (a1.shrink2(Vec2::new(14.0, 12.0)), a2.shrink2(Vec2::new(14.0, 12.0)));
                 // gain / pan: x = pan -45..45, y = gain 0 (top) .. -48 dB
                 let gx = |pan: f32| a1.left() + (pan + 45.0) / 90.0 * a1.width();
                 let gy = |db: f32| a1.top() + (-db).clamp(0.0, 48.0) / 48.0 * a1.height();
                 for d in [0, -12, -24, -36, -48] {
                     let y = gy(d as f32);
                     pa.line_segment([Pos2::new(a1.left(), y), Pos2::new(a1.right(), y)], Stroke::new(1.0, GRID));
-                    pa.text(Pos2::new(a1.left() - 6.0, y), Align2::RIGHT_CENTER, format!("{d}"), font(9.5), FAINT);
+                    pa.text(Pos2::new(a1.left() - 20.0, y), Align2::RIGHT_CENTER, format!("{d}"), font(9.5), FAINT);
                 }
                 for (pan, lbl) in [(-45.0, "L"), (-22.5, ""), (0.0, "C"), (22.5, ""), (45.0, "R")] {
                     let x = gx(pan);
                     pa.line_segment([Pos2::new(x, a1.top()), Pos2::new(x, a1.bottom())], Stroke::new(1.0, GRID));
-                    pa.text(Pos2::new(x, a1.bottom() + 11.0), Align2::CENTER_CENTER, lbl, font(9.5), FAINT);
+                    pa.text(Pos2::new(x, a1.bottom() + 22.0), Align2::CENTER_CENTER, lbl, font(9.5), FAINT);
                 }
                 // delay / detune: x = delay 0..100 ms (the param's own skew), y = detune +100 (top) .. -100
                 let dnorm = |ms: f32| p.voices[0].delay.preview_normalized(ms);
@@ -237,12 +240,12 @@ pub fn create(params: Arc<DoublerParams>, shared: Arc<Shared>) -> Option<Box<dyn
                 for c in [-100, -50, 0, 50, 100] {
                     let y = dy(c as f32);
                     pa.line_segment([Pos2::new(a2.left(), y), Pos2::new(a2.right(), y)], Stroke::new(1.0, if c == 0 { FAINT } else { GRID }));
-                    pa.text(Pos2::new(a2.left() - 6.0, y), Align2::RIGHT_CENTER, format!("{c:+}").replace("+0", "0"), font(9.5), FAINT);
+                    pa.text(Pos2::new(a2.left() - 20.0, y), Align2::RIGHT_CENTER, format!("{c:+}").replace("+0", "0"), font(9.5), FAINT);
                 }
                 for ms in [0.0f32, 5.0, 10.0, 20.0, 40.0, 70.0, 100.0] {
                     let x = dx(ms);
                     pa.line_segment([Pos2::new(x, a2.top()), Pos2::new(x, a2.bottom())], Stroke::new(1.0, GRID));
-                    pa.text(Pos2::new(x, a2.bottom() + 11.0), Align2::CENTER_CENTER, format!("{ms:.0}"), font(9.5), FAINT);
+                    pa.text(Pos2::new(x, a2.bottom() + 22.0), Align2::CENTER_CENTER, format!("{ms:.0}"), font(9.5), FAINT);
                 }
                                 // the dots (direct only on gain / pan); drag to move
                 let mut dot = |ui: &mut Ui, g: u8, v: usize, pos: Pos2, col: Color32, label: &str, on: bool| {
@@ -299,56 +302,56 @@ pub fn create(params: Arc<DoublerParams>, shared: Arc<Shared>) -> Option<Box<dyn
                     }
                 }
 
-                // ================================================= voice strips
-                let sp = rect(20.0, 302.0, 720.0, 282.0);
+                // ================================================= voice table: a row per control, a column per voice
+                let sp = rect(20.0, 256.0, 720.0, 330.0);
                 panel(ui, sp);
-                let cols = [("ON", 52.0), ("GAIN", 74.0), ("PAN", 66.0), ("DELAY", 74.0), ("FEEDBK", 62.0), ("OCT", 44.0), ("DETUNE", 74.0), ("DEPTH", 74.0), ("RATE", 74.0)];
-                let x0 = sp.left() + 44.0;
-                let mut xs = Vec::new();
-                let mut x = x0;
-                for (_, w) in cols.iter() {
-                    xs.push(x);
-                    x += w + 6.0;
+                let lw = 104.0;
+                let cw = 116.0;
+                let colx = |k: usize| sp.left() + lw + k as f32 * (cw + 6.0);
+                let rows = ["ON", "GAIN", "PAN", "DELAY", "FEEDBACK", "OCTAVER", "DETUNE", "MOD DEPTH", "MOD RATE"];
+                let top = sp.top() + 42.0;
+                let rh = 31.0;
+                let ry = |k: usize| top + k as f32 * rh;
+                for (k, name) in rows.iter().enumerate() {
+                    pa.text(Pos2::new(sp.left() + 16.0, ry(k) + 13.0), Align2::LEFT_CENTER, *name, bold(10.5), DIM);
                 }
-                for (k, (name, w)) in cols.iter().enumerate() {
-                    caption(ui, Pos2::new(xs[k] + w / 2.0, sp.top() + 18.0), name, Align2::CENTER_CENTER);
-                }
-                let row_h = 40.0;
-                for v in 0..=NV {
-                    let y = sp.top() + 34.0 + v as f32 * (row_h + 5.0);
-                    let rr = |k: usize| Rect::from_min_size(Pos2::new(xs[k], y), Vec2::new(cols[k].1, row_h - 6.0));
-                    let mid = y + (row_h - 6.0) / 2.0;
-                    if v < NV {
-                        let vp = &p.voices[v];
-                        let on = vp.on.value();
-                        pa.circle_filled(Pos2::new(sp.left() + 22.0, mid), 11.0, if on { VC[v] } else { VC[v].gamma_multiply(0.25) });
-                        pa.text(Pos2::new(sp.left() + 22.0, mid), Align2::CENTER_CENTER, format!("{}", v + 1), bold(11.0), BG);
-                        switch(ui, setter, &vp.on, rr(0), if on { "ON" } else { "OFF" }, ("on", v), VC[v]);
-                        cell(ui, setter, &vp.gain, rr(1), ("g", v), VC[v], on);
-                        cell(ui, setter, &vp.pan, rr(2), ("p", v), VC[v], on);
-                        cell(ui, setter, &vp.delay, rr(3), ("d", v), VC[v], on);
-                        cell(ui, setter, &vp.feedback, rr(4), ("f", v), VC[v], on);
-                        switch(ui, setter, &vp.octave, rr(5), "-8va", ("o", v), VC[v]);
-                        cell(ui, setter, &vp.detune, rr(6), ("t", v), VC[v], on);
-                        cell(ui, setter, &vp.depth, rr(7), ("m", v), VC[v], on);
-                        cell(ui, setter, &vp.rate, rr(8), ("r", v), VC[v], on);
-                        // voice activity
-                        let lvl = ((st.vpk[v] + 48.0) / 48.0).clamp(0.0, 1.0);
-                        glow_dot(ui, Pos2::new(sp.right() - 16.0, mid), VC[v], if on { lvl } else { 0.0 });
+                for c in 0..=NV {
+                    // column 0 = direct, 1..4 = voices
+                    let (col, title, on) = if c == 0 { (DC, "DIRECT".to_string(), p.direct_on.value()) } else { (VC[c - 1], format!("VOICE {c}"), p.voices[c - 1].on.value()) };
+                    let x = colx(c);
+                    let hc = Pos2::new(x + cw / 2.0, sp.top() + 20.0);
+                    pa.circle_filled(hc - Vec2::new(cw / 2.0 - 12.0, 0.0), 5.0, if on { col } else { col.gamma_multiply(0.25) });
+                    pa.text(hc, Align2::CENTER_CENTER, title, bold(11.0), if on { TXT } else { DIM });
+                    if c > 0 {
+                        let lvl = ((st.vpk[c - 1] + 48.0) / 48.0).clamp(0.0, 1.0);
+                        glow_dot(ui, hc + Vec2::new(cw / 2.0 - 12.0, 0.0), col, if on { lvl } else { 0.0 });
+                    }
+                    let r = |k: usize| Rect::from_min_size(Pos2::new(x, ry(k)), Vec2::new(cw, rh - 5.0));
+                    if c == 0 {
+                        switch(ui, setter, &p.direct_on, r(0), if on { "ON" } else { "OFF" }, "don", DC);
+                        cell(ui, setter, &p.direct_gain, r(1), "dg", DC, on);
+                        cell(ui, setter, &p.direct_pan, r(2), "dp", DC, on);
+                        let rest = Rect::from_min_max(r(3).min, r(8).max);
+                        pa.rect_stroke(rest, CornerRadius::same(6), Stroke::new(1.0, GRID), StrokeKind::Inside);
+                        pa.text(rest.center() - Vec2::new(0.0, 8.0), Align2::CENTER_CENTER, "the original", font(10.5), FAINT);
+                        pa.text(rest.center() + Vec2::new(0.0, 8.0), Align2::CENTER_CENTER, "signal, untouched", font(10.5), FAINT);
                     } else {
-                        let on = p.direct_on.value();
-                        pa.circle_filled(Pos2::new(sp.left() + 22.0, mid), 11.0, if on { DC } else { DC.gamma_multiply(0.25) });
-                        pa.text(Pos2::new(sp.left() + 22.0, mid), Align2::CENTER_CENTER, "D", bold(11.0), BG);
-                        switch(ui, setter, &p.direct_on, rr(0), if on { "ON" } else { "OFF" }, "don", DC);
-                        cell(ui, setter, &p.direct_gain, rr(1), "dg", DC, on);
-                        cell(ui, setter, &p.direct_pan, rr(2), "dp", DC, on);
-                        let note = Rect::from_min_max(Pos2::new(xs[3], y), Pos2::new(xs[8] + cols[8].1, y + row_h - 6.0));
-                        pa.text(note.left_center() + Vec2::new(4.0, 0.0), Align2::LEFT_CENTER, "DIRECT: the original vocal, untouched (ALIGN keeps it in time with the voices)", font(10.5), FAINT);
+                        let v = c - 1;
+                        let vp = &p.voices[v];
+                        switch(ui, setter, &vp.on, r(0), if on { "ON" } else { "OFF" }, ("on", v), col);
+                        cell(ui, setter, &vp.gain, r(1), ("g", v), col, on);
+                        cell(ui, setter, &vp.pan, r(2), ("p", v), col, on);
+                        cell(ui, setter, &vp.delay, r(3), ("d", v), col, on);
+                        cell(ui, setter, &vp.feedback, r(4), ("f", v), col, on);
+                        switch(ui, setter, &vp.octave, r(5), if vp.octave.value() { "-1 OCT" } else { "OFF" }, ("o", v), col);
+                        cell(ui, setter, &vp.detune, r(6), ("t", v), col, on);
+                        cell(ui, setter, &vp.depth, r(7), ("m", v), col, on);
+                        cell(ui, setter, &vp.rate, r(8), ("r", v), col, on);
                     }
                 }
 
                 // ================================================= EQ + master
-                let mp = rect(750.0, 302.0, 190.0, 282.0);
+                let mp = rect(750.0, 256.0, 190.0, 330.0);
                 panel(ui, mp);
                 caption(ui, mp.left_top() + Vec2::new(14.0, 16.0), "VOICE EQ", Align2::LEFT_CENTER);
                 let lx = mp.left() + 12.0;
@@ -359,7 +362,7 @@ pub fn create(params: Arc<DoublerParams>, shared: Arc<Shared>) -> Option<Box<dyn
                 cell(ui, setter, &p.hi_gain, Rect::from_min_size(Pos2::new(lx + 44.0, mp.top() + 62.0), Vec2::new(60.0, 28.0)), "hig", VC[0], p.hi_on.value());
                 cell(ui, setter, &p.hi_freq, Rect::from_min_size(Pos2::new(lx + 108.0, mp.top() + 62.0), Vec2::new(62.0, 28.0)), "hif", VC[0], p.hi_on.value());
                 caption(ui, mp.left_top() + Vec2::new(14.0, 108.0), "MASTER", Align2::LEFT_CENTER);
-                let row = |k: f32| mp.top() + 118.0 + k * 27.0;
+                let row = |k: f32| mp.top() + 124.0 + k * 30.0;
                 switch(ui, setter, &p.align, Rect::from_min_size(Pos2::new(lx, row(0.0)), Vec2::new(80.0, 24.0)), "ALIGN", "align", VC[2]);
                 // mod reset: re-sync the modulators
                 let mr = Rect::from_min_size(Pos2::new(lx + 86.0, row(0.0)), Vec2::new(80.0, 24.0));
@@ -410,7 +413,7 @@ pub fn create(params: Arc<DoublerParams>, shared: Arc<Shared>) -> Option<Box<dyn
                 // output meters + clip
                 let clip = now - st.clip_t < 1.5;
                 for c in 0..2 {
-                    let m = Rect::from_min_size(Pos2::new(lx + 154.0 + c as f32 * 8.0, row(3.0)), Vec2::new(5.0, 3.0 * 27.0 - 3.0));
+                    let m = Rect::from_min_size(Pos2::new(lx + 154.0 + c as f32 * 8.0, row(3.0)), Vec2::new(5.0, 3.0 * 30.0 - 6.0));
                     pa.rect_filled(m, CornerRadius::same(2), TRACK);
                     let l = ((st.peak[c] + 48.0) / 48.0).clamp(0.0, 1.0);
                     if l > 0.0 {
@@ -422,6 +425,19 @@ pub fn create(params: Arc<DoublerParams>, shared: Arc<Shared>) -> Option<Box<dyn
                     st.clip_t = -10.0;
                 }
                 glow_dot(ui, cr.center(), RED, if clip { 1.0 } else { 0.0 });
+                // peak counters (click to reset)
+                let pr = Rect::from_min_size(Pos2::new(lx, row(6.0) - 4.0), Vec2::new(166.0, 22.0));
+                let presp = ui.interact(pr, egui::Id::new("peaks"), Sense::click()).on_hover_text("Peak hold (click to reset)");
+                if presp.clicked() {
+                    st.hold = [-90.0; 2];
+                    st.clip_t = -10.0;
+                }
+                let pk = |v: f32| if v <= -89.0 { "-inf".to_string() } else { format!("{v:.1}") };
+                pa.text(pr.left_center(), Align2::LEFT_CENTER, "PEAK", bold(10.0), DIM);
+                for c in 0..2 {
+                    let col = if st.hold[c] > -0.05 { RED } else { TXT };
+                    pa.text(Pos2::new(pr.left() + 96.0 + c as f32 * 58.0, pr.center().y), Align2::RIGHT_CENTER, pk(st.hold[c]), font(11.0), col);
+                }
                 let _ = (H, W);
             });
         },

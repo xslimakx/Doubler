@@ -14,8 +14,8 @@ Doubler turns one vocal take into a double-tracked one. Up to four extra voices 
 
 - **GAIN / PAN graph**: drag a voice dot (1–4) or the direct dot (D) to set its gain and stereo position.
 - **DELAY / DETUNE graph**: drag a voice dot to set its delay (0–100 ms) and pitch offset (±100 cents).
-- **Voice strips 1–4**: ON, GAIN, PAN, DELAY, FEEDBK (feedback), -8va (one octave down), DETUNE, and pitch modulation DEPTH / RATE. The light at the end of a strip shows the voice's level.
-- **Direct strip**: the original signal, with its own on/off, gain and pan.
+- **Voice table**: a column per voice (1–4) with ON, GAIN, PAN, DELAY, FEEDBACK, OCTAVER (one octave down), DETUNE, and pitch modulation MOD DEPTH / MOD RATE. The light next to a voice name shows its level.
+- **DIRECT column**: the original signal, with its own on/off, gain and pan.
 - **VOICE EQ**: low and high shelves applied to the voices only (the direct signal stays clean).
 - **ALIGN**: delays the direct signal so it lines up with the voices, and reports the latency to the host so the track stays in time.
 - **MOD RESET**: restarts all modulators together.
@@ -23,7 +23,7 @@ Doubler turns one vocal take into a double-tracked one. Up to four extra voices 
 - **INPUT L+R / L / R**: sum the input, or feed the left and right channels separately.
 - **FB HPF**: high-pass filter in the feedback path, so the repeats don't build up low end.
 - **HUMANIZE**: amount of random drift in pitch and timing of each voice.
-- **OUTPUT**: output trim, with peak meters and a CLIP light (click to clear).
+- **OUTPUT**: output trim, with peak meters, PEAK hold counters and a CLIP light (click to clear).
 
 Value cells: drag up or down (hold Shift for fine steps), scroll, or double-click to reset.
 

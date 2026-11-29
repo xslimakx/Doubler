@@ -39,7 +39,7 @@ impl VoiceSet {
         let pan = [22.5, -22.5, 45.0, -45.0][i];
         let delay = [11.0, 17.0, 25.0, 31.0][i];
         let det = [-6.0, 7.0, -11.0, 12.0][i];
-        Self { on: i < 2, gain_db: -9.0, pan_deg: pan, delay_ms: delay, feedback: 0.0, octave: false, detune_ct: det, depth_ct: 0.0, rate_hz: 1.0 }
+        Self { on: i < 2, gain_db: -12.0, pan_deg: pan, delay_ms: delay, feedback: 0.0, octave: false, detune_ct: det, depth_ct: 0.0, rate_hz: 1.0 }
     }
 }
 
@@ -76,10 +76,10 @@ impl Default for Settings {
             direct_pan_deg: 0.0,
             lo_on: true,
             lo_gain_db: -6.0,
-            lo_freq: 160.0,
+            lo_freq: 156.0,
             hi_on: false,
             hi_gain_db: 0.0,
-            hi_freq: 6000.0,
+            hi_freq: 5990.0,
             align: true,
             fb_hpf: 16.0,
             range20: true,
