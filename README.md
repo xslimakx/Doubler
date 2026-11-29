@@ -12,7 +12,7 @@ Doubler turns one vocal take into a double-tracked one. Up to four extra voices 
 
 ## Controls
 
-- **GAIN / PAN graph**: drag a voice dot (1–4) or the direct dot (D) to set its gain and stereo position.
+- **GAIN / PAN fan**: the stereo field seen from the listener; drag a voice dot (1–4) or the direct dot (D): the angle sets the pan (±45°), the distance from the centre sets the gain.
 - **DELAY / DETUNE graph**: drag a voice dot to set its delay (0–100 ms) and pitch offset (±100 cents).
 - **Voice table**: a column per voice (1–4) with ON, GAIN, PAN, DELAY, FEEDBACK, OCTAVER (one octave down), DETUNE, and pitch modulation MOD DEPTH / MOD RATE. The light next to a voice name shows its level.
 - **DIRECT column**: the original signal, with its own on/off, gain and pan.

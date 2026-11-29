@@ -212,7 +212,7 @@ pub fn create(params: Arc<DoublerParams>, shared: Arc<Shared>) -> Option<Box<dyn
                 let g2 = rect(482.0, 56.0, 458.0, 192.0);
                 panel(ui, g1);
                 panel(ui, g2);
-                caption(ui, g1.left_top() + Vec2::new(16.0, 16.0), "GAIN (dB) / PAN", Align2::LEFT_CENTER);
+                caption(ui, g1.left_top() + Vec2::new(16.0, 16.0), "GAIN / PAN", Align2::LEFT_CENTER);
                 caption(ui, g2.left_top() + Vec2::new(16.0, 16.0), "DELAY (ms) / DETUNE (cents)", Align2::LEFT_CENTER);
                 let a1 = Rect::from_min_max(g1.min + Vec2::new(40.0, 32.0), g1.max - Vec2::new(16.0, 24.0));
                 let a2 = Rect::from_min_max(g2.min + Vec2::new(44.0, 32.0), g2.max - Vec2::new(16.0, 24.0));
@@ -220,19 +220,37 @@ pub fn create(params: Arc<DoublerParams>, shared: Arc<Shared>) -> Option<Box<dyn
                     pa.rect_filled(a, CornerRadius::same(6), TRACK);
                 }
                 let (a1, a2) = (a1.shrink2(Vec2::new(14.0, 12.0)), a2.shrink2(Vec2::new(14.0, 12.0)));
-                // gain / pan: x = pan -45..45, y = gain 0 (top) .. -48 dB
-                let gx = |pan: f32| a1.left() + (pan + 45.0) / 90.0 * a1.width();
-                let gy = |db: f32| a1.top() + (-db).clamp(0.0, 48.0) / 48.0 * a1.height();
-                for d in [0, -12, -24, -36, -48] {
-                    let y = gy(d as f32);
-                    pa.line_segment([Pos2::new(a1.left(), y), Pos2::new(a1.right(), y)], Stroke::new(1.0, GRID));
-                    pa.text(Pos2::new(a1.left() - 20.0, y), Align2::RIGHT_CENTER, format!("{d}"), font(9.5), FAINT);
+                // gain / pan: a fan seen from the listener (bottom centre): angle = pan, distance = gain (0 dB on the outer arc)
+                let c0 = Pos2::new(a1.center().x, a1.bottom());
+                let rr = a1.height();
+                let polar = |deg: f32, r: f32| {
+                    let t = deg.to_radians();
+                    c0 + Vec2::new(t.sin(), -t.cos()) * r
+                };
+                let gpos = |pan: f32, db: f32| polar(pan, rr * ((db + 48.0) / 48.0).clamp(0.0, 1.0));
+                {
+                    // the ±45° sector
+                    let mut pts = vec![c0];
+                    for k in 0..=48 {
+                        pts.push(polar(-45.0 + 90.0 * k as f32 / 48.0, rr));
+                    }
+                    pa.add(egui::Shape::convex_polygon(pts, Color32::from_white_alpha(4), Stroke::NONE));
                 }
-                for (pan, lbl) in [(-45.0, "L"), (-22.5, ""), (0.0, "C"), (22.5, ""), (45.0, "R")] {
-                    let x = gx(pan);
-                    pa.line_segment([Pos2::new(x, a1.top()), Pos2::new(x, a1.bottom())], Stroke::new(1.0, GRID));
-                    pa.text(Pos2::new(x, a1.bottom() + 22.0), Align2::CENTER_CENTER, lbl, font(9.5), FAINT);
+                for d in [0, -12, -24, -36] {
+                    let r = rr * (d as f32 + 48.0) / 48.0;
+                    let arc: Vec<Pos2> = (0..=72).map(|k| polar(-90.0 + 180.0 * k as f32 / 72.0, r)).collect();
+                    pa.add(egui::Shape::line(arc, PathStroke::new(1.0, GRID)));
+                    let sector: Vec<Pos2> = (0..=36).map(|k| polar(-45.0 + 90.0 * k as f32 / 36.0, r)).collect();
+                    pa.add(egui::Shape::line(sector, PathStroke::new(1.0, if d == 0 { FAINT } else { EDGE })));
+                    pa.text(polar(-90.0, r) + Vec2::new(-4.0, -7.0), Align2::RIGHT_CENTER, format!("{d}"), font(9.5), FAINT);
                 }
+                for (pan, lbl) in [(-45.0, "L 45°"), (-22.5, ""), (0.0, "C"), (22.5, ""), (45.0, "R 45°")] {
+                    pa.line_segment([c0, polar(pan, rr)], Stroke::new(1.0, if lbl.is_empty() { GRID } else { EDGE }));
+                    if !lbl.is_empty() {
+                        pa.text(polar(pan, rr + 12.0), Align2::CENTER_CENTER, lbl, font(9.5), FAINT);
+                    }
+                }
+                pa.circle_filled(c0, 3.0, FAINT);
                 // delay / detune: x = delay 0..100 ms (the param's own skew), y = detune +100 (top) .. -100
                 let dnorm = |ms: f32| p.voices[0].delay.preview_normalized(ms);
                 let dx = |ms: f32| a2.left() + dnorm(ms) * a2.width();
@@ -278,15 +296,16 @@ pub fn create(params: Arc<DoublerParams>, shared: Arc<Shared>) -> Option<Box<dyn
                 };
                 for v in 0..NV {
                     let vp = &p.voices[v];
-                    dot(ui, 0, v, Pos2::new(gx(vp.pan.value()), gy(vp.gain.value())), VC[v], &format!("{}", v + 1), vp.on.value());
+                    dot(ui, 0, v, gpos(vp.pan.value(), vp.gain.value()), VC[v], &format!("{}", v + 1), vp.on.value());
                     dot(ui, 1, v, Pos2::new(dx(vp.delay.value()), dy(vp.detune.value())), VC[v], &format!("{}", v + 1), vp.on.value());
                 }
-                dot(ui, 0, NV, Pos2::new(gx(p.direct_pan.value()), gy(p.direct_gain.value())), DC, "D", p.direct_on.value());
+                dot(ui, 0, NV, gpos(p.direct_pan.value(), p.direct_gain.value()), DC, "D", p.direct_on.value());
                 if let (Some((g, v)), Some(q)) = (st.drag, pointer) {
                     let snap = |x: f32, step: f32| (x / step).round() * step;
                     if g == 0 {
-                        let pan = snap(((q.x - a1.left()) / a1.width() * 90.0 - 45.0).clamp(-45.0, 45.0), 0.5);
-                        let gain = snap((-(q.y - a1.top()) / a1.height() * 48.0).clamp(-48.0, 0.0), 0.1);
+                        let d = q - c0;
+                        let pan = snap(d.x.atan2(-d.y).to_degrees().clamp(-45.0, 45.0), 0.5);
+                        let gain = snap((d.length() / rr * 48.0 - 48.0).clamp(-48.0, 0.0), 0.1);
                         if v < NV {
                             setter.set_parameter(&p.voices[v].pan, pan);
                             setter.set_parameter(&p.voices[v].gain, gain);
