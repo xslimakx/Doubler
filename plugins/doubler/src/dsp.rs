@@ -270,6 +270,9 @@ pub struct Engine {
     span: f64,
     xlen: f64,
     search: f64,
+    /// range / align asked for; switched behind a short fade so the jump in timing never clicks
+    want: (bool, bool),
+    fade: f64,
     /// meters for the editor
     pub peak: [f32; 2],
     pub clip: bool,
@@ -294,6 +297,8 @@ impl Engine {
             span: 0.04 * fs,
             xlen: 0.012 * fs,
             search: 0.0125 * fs,
+            want: (true, true),
+            fade: 1.0,
             peak: [0.0; 2],
             clip: false,
             voice_pk: [0.0; NV],
@@ -314,6 +319,11 @@ impl Engine {
     }
 
     pub fn reset(&mut self) {
+        // a reset (start of playback, new settings loaded) takes range / align at once
+        self.s.range20 = self.want.0;
+        self.s.align = self.want.1;
+        self.apply_range(self.want.0);
+        self.fade = 1.0;
         let s = self.s;
         for (i, v) in self.v.iter_mut().enumerate() {
             v.buf.iter_mut().for_each(|x| *x = 0.0);
@@ -348,10 +358,9 @@ impl Engine {
         }
     }
 
-    pub fn set(&mut self, s: &Settings) {
-        self.s = *s;
+    fn apply_range(&mut self, range20: bool) {
         let fs = self.fs;
-        let (span, xlen, search) = if s.range20 { (0.04, 0.012, 0.0125) } else { (0.016, 0.005, 0.0063) };
+        let (span, xlen, search) = if range20 { (0.04, 0.012, 0.0125) } else { (0.016, 0.005, 0.0063) };
         if (self.span - span * fs).abs() > 0.5 {
             for v in self.v.iter_mut() {
                 v.d = 0.5 * span * fs;
@@ -361,6 +370,16 @@ impl Engine {
         self.span = span * fs;
         self.xlen = xlen * fs;
         self.search = search * fs;
+    }
+
+    pub fn set(&mut self, s: &Settings) {
+        let (cur_r, cur_a) = (self.s.range20, self.s.align);
+        self.s = *s;
+        self.want = (s.range20, s.align);
+        // keep the running range / align until the fade-out has finished
+        self.s.range20 = cur_r;
+        self.s.align = cur_a;
+        let fs = self.fs;
         for (i, v) in self.v.iter_mut().enumerate() {
             v.fb_hp.set(0, s.fb_hpf.max(16.0), 0.0, fs);
             v.lo.set(1, s.lo_freq, if s.lo_on { s.lo_gain_db } else { 0.0 }, fs);
@@ -392,8 +411,8 @@ impl Engine {
             let vs = s.voices[i];
             let on = v.onv.go(if vs.on { 1.0 } else { 0.0 }, k);
             if on < 1e-4 && !vs.on {
-                // keep the line moving so switching on does not replay old sound
-                v.buf[v.w] = 0.0;
+                // keep the line filled with the input so switching on fades in, not jumps in
+                v.buf[v.w] = (if s.split { x[i % 2] as f64 } else { mono }) as f32;
                 v.w = (v.w + 1) % v.buf.len();
                 self.voice_pk[i] = 0.0;
                 continue;
@@ -458,7 +477,20 @@ impl Engine {
         let (bl, br) = ((1.0 - p).min(1.0), (1.0 + p).min(1.0));
         out[0] += r[0] as f64 * dg * bl;
         out[1] += r[1] as f64 * dg * br;
-        let og = self.out.go(10f64.powf(s.out_db / 20.0), k);
+        // range / align change: fade out, switch, fade back in (5 ms each way)
+        let fstep = 1.0 / (0.005 * fs);
+        if self.want != (s.range20, s.align) {
+            self.fade -= fstep;
+            if self.fade <= 0.0 {
+                self.fade = 0.0;
+                self.s.range20 = self.want.0;
+                self.s.align = self.want.1;
+                self.apply_range(self.want.0);
+            }
+        } else {
+            self.fade = (self.fade + fstep).min(1.0);
+        }
+        let og = self.out.go(10f64.powf(s.out_db / 20.0), k) * (0.5 - 0.5 * (PI * self.fade).cos());
         let y = [(out[0] * og) as f32, (out[1] * og) as f32];
         for c in 0..2 {
             let a = y[c].abs();

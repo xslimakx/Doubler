@@ -235,3 +235,130 @@ fn runs_in_real_time_with_room_to_spare() {
     println!("4 voices with modulation: {:.1} % of one core", used * 100.0);
     assert!(used < 0.25);
 }
+
+/// 44.1 and 96 kHz: detune and the voice delay are as set there too
+#[test]
+fn other_sample_rates_are_exact() {
+    for fs in [44100.0f64, 96000.0] {
+        let s = only_voice(0, |v| {
+            v.detune_ct = 10.0;
+            v.delay_ms = 20.0;
+            v.pan_deg = 0.0;
+        });
+        let mut e = Engine::new(fs);
+        e.set(&s);
+        e.reset();
+        let n = (fs * 3.0) as usize;
+        let y: Vec<f32> = (0..n).map(|i| e.process([(2.0 * PI * 440.0 * i as f64 / fs).sin() as f32 * 0.5; 2])[0]).collect();
+        // pitch: zero crossings over the last 2 s
+        let tail = &y[n - (fs * 2.0) as usize..];
+        let mut cross = Vec::new();
+        for k in 1..tail.len() {
+            if tail[k - 1] <= 0.0 && tail[k] > 0.0 {
+                cross.push(k as f64 - 1.0 + (-tail[k - 1] / (tail[k] - tail[k - 1])) as f64);
+            }
+        }
+        let f = (cross.len() - 1) as f64 / ((cross[cross.len() - 1] - cross[0]) / fs);
+        let ct = 1200.0 * (f / 440.0).log2();
+        println!("{fs} Hz: detune {ct:.2} c, latency {} samples", e.latency());
+        assert!((ct - 10.0).abs() < 0.3, "{fs}: {ct}");
+        // delay: an impulse comes out latency + 20 ms later (align on)
+        let mut e = Engine::new(fs);
+        let mut s2 = s;
+        s2.voices[0].detune_ct = 0.0;
+        e.set(&s2);
+        e.reset();
+        let m = (fs * 0.3) as usize;
+        let mut best = (0usize, 0.0f32);
+        for i in 0..m {
+            let x = if i == 0 { 1.0 } else { 0.0 };
+            let o = e.process([x, x])[0].abs();
+            if o > best.1 {
+                best = (i, o);
+            }
+        }
+        let want = e.latency() as f64 + 0.020 * fs;
+        assert!((best.0 as f64 - want).abs() <= 3.0, "{fs}: peak at {} want {want}", best.0);
+    }
+}
+
+/// changing every setting while it plays: no NaN, no blow-up, no big jumps
+#[test]
+fn changing_settings_while_playing_is_safe() {
+    let mut e = Engine::new(FS);
+    let mut s = Settings::default();
+    e.set(&s);
+    e.reset();
+    let mut peak = 0.0f32;
+    let mut prev = [0.0f32; 2];
+    let mut jump = 0.0f32;
+    for blk in 0..400 {
+        match blk % 8 {
+            0 => s.range20 = !s.range20,
+            1 => s.align = !s.align,
+            2 => s.voices[blk % NV].on = !s.voices[blk % NV].on,
+            3 => s.voices[blk % NV].octave = !s.voices[blk % NV].octave,
+            4 => s.voices[blk % NV].detune_ct = ((blk * 37) % 200) as f64 - 100.0,
+            5 => s.voices[blk % NV].delay_ms = ((blk * 13) % 100) as f64,
+            6 => s.split = !s.split,
+            _ => s.voices[blk % NV].depth_ct = ((blk * 53) % 400) as f64 - 200.0,
+        }
+        e.set(&s);
+        for i in 0..512 {
+            let t = (blk * 512 + i) as f64 / FS;
+            let x = (2.0 * PI * 220.0 * t).sin() as f32 * 0.5;
+            let y = e.process([x, x]);
+            for c in 0..2 {
+                assert!(y[c].is_finite());
+                peak = peak.max(y[c].abs());
+                jump = jump.max((y[c] - prev[c]).abs());
+            }
+            prev = y;
+        }
+    }
+    println!("peak {peak:.2}, largest step {jump:.3}");
+    assert!(peak < 4.0);
+    assert!(jump < 0.08, "a setting change clicked: step {jump}");
+}
+
+#[test]
+#[ignore]
+fn which_change_clicks() {
+    for kind in 0..8 {
+        let mut e = Engine::new(FS);
+        let mut s = Settings::default();
+        s.humanize = 0.0;
+        e.set(&s);
+        e.reset();
+        let mut prev = [0.0f32; 2];
+        let mut jump = 0.0f32;
+        for blk in 0..200 {
+            if blk > 20 && blk % 10 == 0 {
+                let v = (blk / 10) % NV;
+                match kind {
+                    0 => s.range20 = !s.range20,
+                    1 => s.align = !s.align,
+                    2 => s.voices[v].on = !s.voices[v].on,
+                    3 => s.voices[v].octave = !s.voices[v].octave,
+                    4 => s.voices[v].detune_ct = ((blk * 37) % 200) as f64 - 100.0,
+                    5 => s.voices[v].delay_ms = ((blk * 13) % 100) as f64,
+                    6 => s.split = !s.split,
+                    _ => s.voices[v].depth_ct = ((blk * 53) % 400) as f64 - 200.0,
+                }
+            }
+            e.set(&s);
+            for i in 0..512 {
+                let t = (blk * 512 + i) as f64 / FS;
+                let x = (2.0 * PI * 220.0 * t).sin() as f32 * 0.5;
+                let y = e.process([x, x]);
+                if blk > 5 {
+                    for c in 0..2 {
+                        jump = jump.max((y[c] - prev[c]).abs());
+                    }
+                }
+                prev = y;
+            }
+        }
+        println!("kind {kind}: largest step {jump:.3}");
+    }
+}
