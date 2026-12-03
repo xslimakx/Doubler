@@ -362,3 +362,37 @@ fn which_change_clicks() {
         println!("kind {kind}: largest step {jump:.3}");
     }
 }
+
+/// Typed values land exactly where they should, in every way people type them.
+#[test]
+fn typed_values() {
+    use nih_plug::prelude::Param;
+    let p = doubler::params::DoublerParams::default();
+    let set = |prm: &nih_plug::prelude::FloatParam, s: &str| prm.string_to_normalized_value(s).map(|n| prm.preview_plain(n));
+    let close = |a: Option<f32>, b: f32| a.map(|a| (a - b).abs() < 0.05).unwrap_or(false);
+    let v = &p.voices[0];
+    for (s, want) in [("-6", -6.0), ("-6 dB", -6.0), ("-6dB", -6.0), ("-6,5", -6.5), ("-12.3 DB", -12.3)] {
+        assert!(close(set(&v.gain, s), want), "gain {s:?} -> {:?}", set(&v.gain, s));
+    }
+    for (s, want) in [("20", 20.0), ("20 ms", 20.0), ("12,7ms", 12.7), ("0", 0.0)] {
+        assert!(close(set(&v.delay, s), want), "delay {s:?} -> {:?}", set(&v.delay, s));
+    }
+    for (s, want) in [("-20", -20.0), ("+20°", 20.0), ("L20", -20.0), ("l 30", -30.0), ("R 15", 15.0), ("C", 0.0)] {
+        assert!(close(set(&v.pan, s), want), "pan {s:?} -> {:?}", set(&v.pan, s));
+    }
+    for (s, want) in [("-9", -9.0), ("+12 c", 12.0), ("7 cents", 7.0), ("-3ct", -3.0)] {
+        assert!(close(set(&v.detune, s), want), "detune {s:?} -> {:?}", set(&v.detune, s));
+    }
+    for (s, want) in [("50", 50.0), ("50 %", 50.0), ("50%", 50.0)] {
+        assert!(close(set(&v.feedback, s), want), "feedback {s:?}");
+    }
+    assert!(close(set(&v.rate, "2,5 Hz"), 2.5));
+    for (s, want) in [("6300", 6300.0), ("6.3k", 6300.0), ("6,3 kHz", 6300.0), ("6k3", 6300.0)] {
+        assert!(close(set(&p.hi_freq, s).map(|v| v.round()), want), "freq {s:?} -> {:?}", set(&p.hi_freq, s));
+    }
+    assert!(close(set(&p.lo_freq, "120 Hz").map(|v| v.round()), 120.0));
+    // out of range is clamped, nonsense is refused
+    assert!(close(set(&v.gain, "+30"), 0.0));
+    assert!(set(&v.gain, "abc").is_none());
+    assert!(set(&v.gain, "").is_none());
+}

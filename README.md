@@ -25,7 +25,7 @@ Doubler turns one vocal take into a double-tracked one. Up to four extra voices 
 - **HUMANIZE**: amount of random drift in pitch and timing of each voice.
 - **OUTPUT**: output trim, with peak meters, PEAK hold counters and a CLIP light (click to clear).
 
-Value cells: drag up or down (hold Shift for fine steps), scroll, or double-click to reset.
+Value cells: drag up or down (hold Shift for fine steps), scroll, or double-click to reset. Right-click (or Ctrl/Cmd-click) a cell to type a value, Enter sets it, Esc cancels. Units are optional and commas work: `-6`, `-6,5 dB`, `23.5 ms`, `L30` / `R15` / `C` for pan, `6k3` or `6.3 kHz` for frequencies. Values outside the range are clamped; anything that is not a value turns the field red.
 
 ## Quick start
 

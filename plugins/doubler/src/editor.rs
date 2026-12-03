@@ -74,9 +74,64 @@ fn toggle(setter: &ParamSetter, p: &BoolParam) {
     setter.end_set_parameter(p);
 }
 
-/// a value cell: drag up / down (Shift fine), wheel, double-click resets
+/// a value cell: drag up / down (Shift fine), wheel, double-click resets,
+/// right-click or Ctrl/Cmd-click types a value (Enter sets it, Esc cancels)
 fn cell(ui: &mut Ui, setter: &ParamSetter, p: &FloatParam, r: Rect, id: impl std::hash::Hash, col: Color32, enabled: bool) {
-    let resp = ui.interact(r, egui::Id::new(id), Sense::click_and_drag());
+    let id = egui::Id::new(id);
+    let eid = id.with("edit");
+    // typing: (text, the last try was not a value)
+    if let Some((mut text, bad)) = ui.data(|d| d.get_temp::<(String, bool)>(eid)) {
+        let pa = ui.painter().clone();
+        pa.rect_filled(r, CornerRadius::same(6), PANEL_HI);
+        pa.rect_stroke(r, CornerRadius::same(6), Stroke::new(1.0, if bad { RED } else { col }), StrokeKind::Inside);
+        let te = ui.put(r.shrink2(Vec2::new(4.0, 3.0)), egui::TextEdit::singleline(&mut text).font(font(11.5)).horizontal_align(egui::Align::Center).frame(false).id(eid.with("te")));
+        let first = !ui.data(|d| d.get_temp::<bool>(eid.with("focused")).unwrap_or(false));
+        if first {
+            te.request_focus();
+            // select everything, so typing replaces the old value
+            if let Some(mut s) = egui::TextEdit::load_state(ui.ctx(), eid.with("te")) {
+                s.cursor.set_char_range(Some(egui::text::CCursorRange::two(egui::text::CCursor::new(0), egui::text::CCursor::new(text.chars().count()))));
+                s.store(ui.ctx(), eid.with("te"));
+            }
+            ui.data_mut(|d| d.insert_temp(eid.with("focused"), true));
+        }
+        let (enter, esc) = ui.input(|i| (i.key_pressed(egui::Key::Enter), i.key_pressed(egui::Key::Escape)));
+        let done = |ui: &mut Ui| {
+            ui.data_mut(|d| {
+                d.remove::<(String, bool)>(eid);
+                d.remove::<bool>(eid.with("focused"));
+            })
+        };
+        if esc || (te.lost_focus() && !enter) {
+            done(ui);
+        } else if enter {
+            match p.string_to_normalized_value(&text) {
+                Some(v) => {
+                    setter.begin_set_parameter(p);
+                    setter.set_parameter_normalized(p, v);
+                    setter.end_set_parameter(p);
+                    done(ui);
+                }
+                None => {
+                    // not a value: keep the field open, red, until fixed or Esc
+                    ui.data_mut(|d| {
+                        d.insert_temp(eid, (text, true));
+                        d.insert_temp(eid.with("focused"), false);
+                    });
+                }
+            }
+        } else {
+            ui.data_mut(|d| d.insert_temp(eid, (text, bad)));
+        }
+        return;
+    }
+    let resp = ui.interact(r, id, Sense::click_and_drag());
+    let cmd = ui.input(|i| i.modifiers.command || i.modifiers.ctrl);
+    if resp.secondary_clicked() || (resp.clicked() && cmd) {
+        // start typing with the current value, without its unit
+        let cur = p.normalized_value_to_string(p.unmodulated_normalized_value(), false);
+        ui.data_mut(|d| d.insert_temp(eid, (cur, false)));
+    }
     if resp.drag_started() {
         setter.begin_set_parameter(p);
     }
@@ -109,7 +164,7 @@ fn cell(ui: &mut Ui, setter: &ParamSetter, p: &FloatParam, r: Rect, id: impl std
     let bar = Rect::from_min_max(Pos2::new(r.left() + 4.0, r.bottom() - 4.0), Pos2::new(r.left() + 4.0 + (r.width() - 8.0) * n, r.bottom() - 2.0));
     pa.rect_filled(bar, CornerRadius::same(1), col.gamma_multiply(if enabled { 0.8 } else { 0.25 }));
     pa.text(r.center() - Vec2::new(0.0, 1.0), Align2::CENTER_CENTER, p.to_string(), font(11.5), if enabled { TXT } else { FAINT });
-    resp.on_hover_text(format!("{}: drag or scroll · Shift = fine · double-click = default", p.name()));
+    resp.on_hover_text(format!("{}: drag or scroll · Shift = fine · double-click = default · right-click or Ctrl-click = type a value", p.name()));
 }
 
 fn switch(ui: &mut Ui, setter: &ParamSetter, p: &BoolParam, r: Rect, text: &str, id: impl std::hash::Hash, col: Color32) {

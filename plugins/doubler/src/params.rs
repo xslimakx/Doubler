@@ -16,27 +16,56 @@ fn fmt(unit: &'static str, digits: usize, signed: bool) -> Arc<dyn Fn(f32) -> St
         }
     })
 }
+/// typed values: "12.5", "12,5", "-6 dB", "+3dB", "20 ms", "50%", "-12 c"; units in any case
 fn parse(units: &'static [&'static str]) -> Arc<dyn Fn(&str) -> Option<f32> + Send + Sync> {
     Arc::new(move |s| {
-        let mut t = s.trim().to_string();
+        let mut t = s.trim().to_lowercase().replace(',', ".");
         for u in units {
-            t = t.trim_end_matches(u).trim().to_string();
+            t = t.trim_end_matches(&u.to_lowercase()).trim().to_string();
         }
-        t.parse().ok()
+        t.trim().parse::<f32>().ok().filter(|v| v.is_finite())
+    })
+}
+/// pan: "-20", "+20°", "L20" / "L 20" (left = minus), "R20", "C" / "center"
+fn pan_parse() -> Arc<dyn Fn(&str) -> Option<f32> + Send + Sync> {
+    let num = parse(&["°", "deg"]);
+    Arc::new(move |s| {
+        let t = s.trim().to_lowercase();
+        if t == "c" || t == "center" || t == "centre" {
+            return Some(0.0);
+        }
+        if let Some(r) = t.strip_prefix('l') {
+            return num(r).map(|v| -v.abs());
+        }
+        if let Some(r) = t.strip_prefix('r') {
+            return num(r).map(|v| v.abs());
+        }
+        num(&t)
     })
 }
 fn hz_fmt() -> Arc<dyn Fn(f32) -> String + Send + Sync> {
     Arc::new(|v| if v >= 1000.0 { format!("{:.2} kHz", v / 1000.0) } else { format!("{v:.0} Hz") })
 }
-fn hz_parse() -> Arc<dyn Fn(&str) -> Option<f32> + Send + Sync> {
-    Arc::new(|s| {
-        let t = s.trim().to_lowercase();
-        if let Some(k) = t.strip_suffix("khz").or_else(|| t.strip_suffix('k')) {
-            k.trim().parse::<f32>().ok().map(|v| v * 1000.0)
+/// "6300", "6300 Hz", "6.3k", "6,3 kHz", "6k3"
+pub fn parse_hz(s: &str) -> Option<f32> {
+    let t = s.trim().to_lowercase().replace(',', ".").replace(' ', "");
+    let t = t.trim_end_matches("hz");
+    let v = if let Some(i) = t.find('k') {
+        let (a, b) = t.split_at(i);
+        let b = &b[1..];
+        let whole: f32 = if a.is_empty() { 0.0 } else { a.parse().ok()? };
+        if b.is_empty() {
+            whole * 1000.0
         } else {
-            t.trim_end_matches("hz").trim().parse().ok()
+            (whole + format!("0.{b}").parse::<f32>().ok()?) * 1000.0
         }
-    })
+    } else {
+        t.parse().ok()?
+    };
+    Some(v).filter(|v: &f32| v.is_finite())
+}
+fn hz_parse() -> Arc<dyn Fn(&str) -> Option<f32> + Send + Sync> {
+    Arc::new(parse_hz)
 }
 
 #[derive(Params)]
@@ -68,7 +97,7 @@ impl VoiceParams {
         Self {
             on: BoolParam::new(n("On"), d.on),
             gain: FloatParam::new(n("Gain"), d.gain_db as f32, FloatRange::Linear { min: -48.0, max: 0.0 }).with_step_size(0.1).with_value_to_string(fmt(" dB", 1, false)).with_string_to_value(parse(&["dB"])),
-            pan: FloatParam::new(n("Pan"), d.pan_deg as f32, FloatRange::Linear { min: -45.0, max: 45.0 }).with_step_size(0.5).with_value_to_string(fmt("°", 1, true)).with_string_to_value(parse(&["°"])),
+            pan: FloatParam::new(n("Pan"), d.pan_deg as f32, FloatRange::Linear { min: -45.0, max: 45.0 }).with_step_size(0.5).with_value_to_string(fmt("°", 1, true)).with_string_to_value(pan_parse()),
             delay: FloatParam::new(n("Delay"), d.delay_ms as f32, FloatRange::Skewed { min: 0.0, max: 100.0, factor: FloatRange::skew_factor(-1.0) }).with_step_size(0.1).with_value_to_string(fmt(" ms", 1, false)).with_string_to_value(parse(&["ms"])),
             feedback: FloatParam::new(n("Feedback"), 0.0, FloatRange::Linear { min: 0.0, max: 100.0 }).with_step_size(1.0).with_value_to_string(fmt(" %", 0, false)).with_string_to_value(parse(&["%"])),
             octave: BoolParam::new(n("Octave Down"), false),
@@ -157,7 +186,7 @@ impl Default for DoublerParams {
             voices: std::array::from_fn(VoiceParams::new),
             direct_on: BoolParam::new("Direct On", true),
             direct_gain: FloatParam::new("Direct Gain", 0.0, FloatRange::Linear { min: -48.0, max: 0.0 }).with_step_size(0.1).with_value_to_string(fmt(" dB", 1, false)).with_string_to_value(parse(&["dB"])),
-            direct_pan: FloatParam::new("Direct Pan", 0.0, FloatRange::Linear { min: -45.0, max: 45.0 }).with_step_size(0.5).with_value_to_string(fmt("°", 1, true)).with_string_to_value(parse(&["°"])),
+            direct_pan: FloatParam::new("Direct Pan", 0.0, FloatRange::Linear { min: -45.0, max: 45.0 }).with_step_size(0.5).with_value_to_string(fmt("°", 1, true)).with_string_to_value(pan_parse()),
             lo_on: BoolParam::new("Low Shelf On", true),
             lo_gain: shelf("Low Shelf Gain", -6.0),
             lo_freq: freq("Low Shelf Freq", 156.0, 16.0, 1600.0),
