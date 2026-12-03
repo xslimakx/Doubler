@@ -9,3 +9,4 @@ First release: a four-voice vocal doubler.
 - Voice EQ (low and high shelves), feedback high-pass, ALIGN with latency reporting, MOD RESET
 - RANGE 20 / 80 Hz, INPUT L+R or L / R, OUTPUT trim with peak meters and CLIP light
 - Modern flat window, mono and stereo, about 2.5 % of one CPU core with four modulated voices
+- Type values into any cell: right-click or Ctrl/Cmd-click, units optional, commas work (`-6,5 dB`, `23.5 ms`, `L30`, `6k3`)
